@@ -3,6 +3,9 @@
   hosts: web
   become: true
 
+  vars:
+    fail2ban_ignoreip: ""
+
   tasks:
     - name: Install Fail2ban
       ansible.builtin.apt:
@@ -22,7 +25,7 @@
           findtime = 10m
           maxretry = 5
           backend = systemd
-          ignoreip = <admin-ip> <admin-ip>
+          ignoreip = 127.0.0.1/8 ::1 {{ fail2ban_ignoreip }}
 
           [sshd]
           enabled = true
