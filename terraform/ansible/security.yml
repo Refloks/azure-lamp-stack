@@ -1,5 +1,5 @@
 ---
-- name: Configure host security
+- name: Configure host security and IDS
   hosts: web
   become: true
 
@@ -13,7 +13,7 @@
         state: present
         update_cache: true
 
-    - name: Configure Fail2ban defaults
+    - name: Configure Fail2ban
       ansible.builtin.copy:
         dest: /etc/fail2ban/jail.local
         owner: root
@@ -32,23 +32,84 @@
           port = ssh
           filter = sshd
 
-    - name: Enable and start Fail2ban
+    - name: Start Fail2ban
       ansible.builtin.systemd:
         name: fail2ban
         enabled: true
         state: restarted
 
-    - name: Verify Fail2ban configuration
+    - name: Check Fail2ban configuration
       ansible.builtin.command:
         cmd: fail2ban-client -t
       changed_when: false
 
-    - name: Show SSH jail status
+    - name: Install Suricata
+      ansible.builtin.apt:
+        name:
+          - suricata
+          - suricata-update
+        state: present
+        update_cache: true
+
+    - name: Update Suricata rules
       ansible.builtin.command:
-        cmd: fail2ban-client status sshd
-      register: fail2ban_sshd_status
+        cmd: suricata-update
+      changed_when: true
+
+    - name: Configure Suricata
+      ansible.builtin.lineinfile:
+        path: /etc/default/suricata
+        regexp: "^RUN="
+        line: "RUN=yes"
+
+    - name: Set Suricata listening mode
+      ansible.builtin.lineinfile:
+        path: /etc/default/suricata
+        regexp: "^LISTENMODE="
+        line: "LISTENMODE=af-packet"
+
+    - name: Set Suricata network interface
+      ansible.builtin.lineinfile:
+        path: /etc/default/suricata
+        regexp: "^IFACE="
+        line: "IFACE={{ ansible_facts['default_ipv4']['interface'] }}"
+
+    - name: Test Suricata configuration
+      ansible.builtin.command:
+        cmd: suricata -T -c /etc/suricata/suricata.yaml
       changed_when: false
 
-    - name: Display SSH jail status
+    - name: Start Suricata
+      ansible.builtin.systemd:
+        name: suricata
+        enabled: true
+        state: restarted
+
+    - name: Check Fail2ban status
+      ansible.builtin.command:
+        cmd: fail2ban-client status sshd
+      register: fail2ban_status
+      changed_when: false
+
+    - name: Show Fail2ban status
       ansible.builtin.debug:
-        var: fail2ban_sshd_status.stdout_lines
+        var: fail2ban_status.stdout_lines
+
+    - name: Check Suricata status
+      ansible.builtin.systemd:
+        name: suricata
+      register: suricata_service
+      changed_when: false
+
+    - name: Show Suricata status
+      ansible.builtin.debug:
+        msg: "Suricata state: {{ suricata_service.status.ActiveState }}"
+
+    - name: Check Suricata log
+      ansible.builtin.stat:
+        path: /var/log/suricata/eve.json
+      register: suricata_eve
+
+    - name: Show Suricata log status
+      ansible.builtin.debug:
+        msg: "Suricata eve.json exists: {{ suricata_eve.stat.exists }}"
